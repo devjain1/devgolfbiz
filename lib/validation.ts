@@ -64,10 +64,14 @@ export function parseLesson(value: unknown, existing?: TrackerLesson): ParseResu
       notes: typeof value.notes === "string" ? value.notes.trim() : "",
       booking_id: bookingId,
       created_at:
-        typeof value.created_at === "string" && value.created_at
+        existing?.created_at ??
+        (typeof value.created_at === "string" && value.created_at
           ? value.created_at
-          : existing?.created_at ?? new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+          : new Date().toISOString()),
+      updated_at:
+        existing || typeof value.updated_at !== "string" || !value.updated_at
+          ? new Date().toISOString()
+          : value.updated_at,
     },
   };
 }
@@ -99,10 +103,14 @@ export function parseCost(value: unknown, existing?: TrackerCost): ParseResult<T
       amount: Number(value.amount),
       note: typeof value.note === "string" ? value.note.trim() : "",
       created_at:
-        typeof value.created_at === "string" && value.created_at
+        existing?.created_at ??
+        (typeof value.created_at === "string" && value.created_at
           ? value.created_at
-          : existing?.created_at ?? new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+          : new Date().toISOString()),
+      updated_at:
+        existing || typeof value.updated_at !== "string" || !value.updated_at
+          ? new Date().toISOString()
+          : value.updated_at,
     },
   };
 }

@@ -374,7 +374,7 @@ export default function Home() {
               <h3>{item.name}</h3>
               <p>{item.description}</p>
               <div className="lesson-card-bottom">
-                <span>{item.minutes ? `${item.minutes} min` : "By appointment"}<small> · $${item.price}</small></span>
+                <span>{item.minutes ? `${item.minutes} min` : "By appointment"}<small> · ${item.price}</small></span>
                 <button className="round-arrow" onClick={() => chooseLesson(item.id)} aria-label={`Choose ${item.name}`}>↗</button>
               </div>
             </article>
