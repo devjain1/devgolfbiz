@@ -7,7 +7,7 @@ type Lesson = {
   id: string;
   name: string;
   description: string;
-  duration: string;
+  minutes: number;
   price: number;
   tag?: string;
 };
@@ -22,54 +22,85 @@ type Coach = {
 
 const lessons: Lesson[] = [
   {
-    id: "private",
-    name: "One-on-one coaching",
-    description: "A focused session built around your swing and your goals.",
-    duration: "60 min",
-    price: 120,
+    id: "30",
+    name: "30-min lesson",
+    description: "A focused half-hour to work on one part of your game.",
+    minutes: 30,
+    price: 30,
+  },
+  {
+    id: "60",
+    name: "1-hr lesson",
+    description: "A full hour to build a repeatable swing and clear practice plan.",
+    minutes: 60,
+    price: 50,
     tag: "MOST POPULAR",
   },
   {
-    id: "course",
-    name: "On-course strategy",
-    description: "Take your practice to the course and make smarter decisions.",
-    duration: "90 min",
-    price: 180,
+    id: "90",
+    name: "90-min lesson",
+    description: "Extra time for a deeper practice session and on-course skills.",
+    minutes: 90,
+    price: 70,
   },
   {
-    id: "junior",
-    name: "Junior & beginner",
-    description: "A relaxed, confidence-building introduction to the game.",
-    duration: "45 min",
-    price: 75,
+    id: "buddy",
+    name: "Buddy lesson",
+    description: "Bring a playing partner and learn together. Price is per person.",
+    minutes: 60,
+    price: 35,
+  },
+  {
+    id: "clinic",
+    name: "Clinic, 3–4 players",
+    description: "Small-group instruction with room for individual feedback.",
+    minutes: 60,
+    price: 25,
+  },
+  {
+    id: "nine",
+    name: "9-hole playing lesson",
+    description: "On-course coaching for decisions, strategy, and scoring.",
+    minutes: 150,
+    price: 110,
   },
 ];
 
 const coaches: Coach[] = [
   {
-    id: "maya",
-    name: "Maya Chen",
-    specialty: "Full swing & course confidence",
-    initials: "MC",
+    id: "dev",
+    name: "Dev Jain",
+    specialty: "Golf lessons in San Juan Capistrano",
+    initials: "DJ",
     tone: "sage",
-  },
-  {
-    id: "leon",
-    name: "Leon Brooks",
-    specialty: "Short game & scoring",
-    initials: "LB",
-    tone: "sand",
-  },
-  {
-    id: "olivia",
-    name: "Olivia Grant",
-    specialty: "Juniors & new golfers",
-    initials: "OG",
-    tone: "blue",
   },
 ];
 
-const timeSlots = ["8:30 AM", "10:00 AM", "11:30 AM", "1:30 PM", "3:00 PM"];
+type AvailableSlot = { time: string; available: boolean };
+type BookingConfirmation = {
+  id: string;
+  date: string;
+  start_time: string;
+  lesson_label: string;
+  price: number;
+  status: string;
+};
+
+function pacificDate() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function displayTime(time: string) {
+  const [hour, minute] = time.split(":").map(Number);
+  return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+}
 
 function scrollToBooking() {
   document.getElementById("booking")?.scrollIntoView({ behavior: "smooth" });
@@ -136,26 +167,76 @@ function CourseIllustration() {
 }
 
 export default function Home() {
-  const [selectedLesson, setSelectedLesson] = useState(lessons[0].id);
+  const [lessonOptions, setLessonOptions] = useState(lessons);
+  const [selectedLesson, setSelectedLesson] = useState("60");
   const [selectedCoach, setSelectedCoach] = useState(coaches[0].id);
   const [selectedDate, setSelectedDate] = useState("");
   const [selectedTime, setSelectedTime] = useState("");
   const [minimumDate, setMinimumDate] = useState("");
+  const [availableSlots, setAvailableSlots] = useState<AvailableSlot[]>([]);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState("");
+  const [studentName, setStudentName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [notes, setNotes] = useState("");
+  const [booking, setBooking] = useState<BookingConfirmation | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    const now = new Date();
-    const localDate = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
-      .toISOString()
-      .slice(0, 10);
-    setMinimumDate(localDate);
+    const today = pacificDate();
+    setMinimumDate(today);
+    setSelectedDate(today);
+    fetch("/api/booking/lesson-types")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Lesson prices could not be loaded.");
+        const data = await response.json();
+        if (Array.isArray(data.lessonTypes) && data.lessonTypes.length) {
+          setLessonOptions(
+            data.lessonTypes.map((item: { key: string; label: string; price: number; minutes: number }) => ({
+              id: item.key,
+              name: item.label,
+              description: lessons.find((lesson) => lesson.id === item.key)?.description ?? item.label,
+              minutes: item.minutes,
+              price: item.price,
+            })),
+          );
+        }
+      })
+      .catch(() => setNotice("Lesson prices are temporarily unavailable. Please try again later."));
   }, []);
 
-  const lesson = lessons.find((item) => item.id === selectedLesson) ?? lessons[0];
+  useEffect(() => {
+    if (!selectedDate || !selectedLesson) return;
+    const controller = new AbortController();
+    setAvailableSlots([]);
+    setAvailabilityError("");
+    setAvailabilityLoading(true);
+    setSelectedTime("");
+    fetch(
+      `/api/booking/availability?date=${encodeURIComponent(selectedDate)}&lessonType=${encodeURIComponent(selectedLesson)}`,
+      { signal: controller.signal },
+    )
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Times could not be loaded.");
+        setAvailableSlots(data.slots);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setAvailabilityError(error instanceof Error ? error.message : "Times could not be loaded.");
+      })
+      .finally(() => setAvailabilityLoading(false));
+    return () => controller.abort();
+  }, [selectedDate, selectedLesson]);
+
+  const lesson = lessonOptions.find((item) => item.id === selectedLesson) ?? lessonOptions[0];
   const coach = coaches.find((item) => item.id === selectedCoach) ?? coaches[0];
 
   function chooseLesson(id: string) {
     setSelectedLesson(id);
+    setBooking(null);
     setNotice("");
     scrollToBooking();
   }
@@ -166,21 +247,30 @@ export default function Home() {
     scrollToBooking();
   }
 
-  function handleBooking(event: FormEvent<HTMLFormElement>) {
+  async function handleBooking(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedDate || !selectedTime) {
-      setNotice("Choose a date and a time to see your demo booking summary.");
+    if (!selectedDate || !selectedTime || !lesson) {
+      setNotice("Choose a date and an available time.");
       return;
     }
-    setNotice(
-      `Demo booking prepared: ${lesson.name} with ${coach.name} on ${new Date(
-        `${selectedDate}T12:00:00`,
-      ).toLocaleDateString("en-US", {
-        weekday: "long",
-        month: "long",
-        day: "numeric",
-      })} at ${selectedTime}. No reservation has been made.`,
-    );
+    setNotice("");
+    setBooking(null);
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/booking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date: selectedDate, startTime: selectedTime, lessonType: lesson.id, studentName, email, phone, notes }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "The booking could not be saved.");
+      setBooking(data.booking);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "The booking could not be saved. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -222,9 +312,9 @@ export default function Home() {
           </div>
           <div className="hero-proof">
             <div className="proof-avatars" aria-hidden="true">
-              <span>MC</span><span>LB</span><span>OG</span>
+              <span>DJ</span>
             </div>
-            <p><strong>Good hands, great humans.</strong><br />Coaching ideas for wherever you are in the game.</p>
+            <p><strong>Coaching with Dev Jain.</strong><br />Personal lessons in San Juan Capistrano.</p>
           </div>
         </div>
         <div className="hero-art">
@@ -238,12 +328,12 @@ export default function Home() {
         <span className="hero-scribble" aria-hidden="true">↘</span>
       </section>
 
-      <section className="trust-bar" aria-label="Sample lesson details">
-        <div><strong>3</strong><span>lesson formats</span></div>
+      <section className="trust-bar" aria-label="Lesson details">
+        <div><strong>6</strong><span>lesson formats</span></div>
         <span className="trust-divider" />
-        <div><strong>3</strong><span>example coach profiles</span></div>
+        <div><strong>Dev Jain</strong><span>your golf instructor</span></div>
         <span className="trust-divider" />
-        <div><strong>From $75</strong><span>sample lesson pricing</span></div>
+        <div><strong>From $25</strong><span>per player</span></div>
         <span className="trust-divider" />
         <div><strong>Your pace</strong><span>beginner to improving</span></div>
       </section>
@@ -260,7 +350,7 @@ export default function Home() {
           </p>
         </div>
         <div className="lesson-grid">
-          {lessons.map((item, index) => (
+          {lessonOptions.map((item, index) => (
             <article className={`lesson-card lesson-card-${index + 1}`} key={item.id}>
               <div className="lesson-card-top">
                 <span className="lesson-number">0{index + 1}</span>
@@ -272,7 +362,7 @@ export default function Home() {
               <h3>{item.name}</h3>
               <p>{item.description}</p>
               <div className="lesson-card-bottom">
-                <span>{item.duration}<small> · from ${item.price}</small></span>
+                <span>{item.minutes ? `${item.minutes} min` : "By appointment"}<small> · $${item.price}</small></span>
                 <button className="round-arrow" onClick={() => chooseLesson(item.id)} aria-label={`Choose ${item.name}`}>↗</button>
               </div>
             </article>
@@ -282,9 +372,9 @@ export default function Home() {
 
       <section className="coach-section" id="coaches">
         <div className="coach-copy">
-          <p className="eyebrow">EXAMPLE COACH ROSTER</p>
-          <h2>Good coaches.<br /><em>Better golf days.</em></h2>
-          <p>Real golfers, great listeners, and very good at helping you make the next shot feel simpler.</p>
+          <p className="eyebrow">YOUR INSTRUCTOR</p>
+          <h2>Good coaching.<br /><em>Better golf days.</em></h2>
+          <p>Dev Jain offers practical golf instruction in San Juan Capistrano, with lessons shaped around your goals and experience.</p>
           <a href="#booking" className="text-link" onClick={() => setNotice("")}>Find your coach <span aria-hidden="true">↓</span></a>
         </div>
         <div className="coach-grid">
@@ -293,10 +383,10 @@ export default function Home() {
               <div className={`coach-portrait portrait-${item.tone}`} aria-hidden="true">
                 <span className="portrait-sun" />
                 <span className="portrait-initials">{item.initials}</span>
-                <span className="portrait-caption">YOUR FUTURE GOLF BUDDY</span>
+                <span className="portrait-caption">GOLF INSTRUCTOR</span>
               </div>
               <div className="coach-card-info">
-                <div><h3>{item.name}</h3><span>Sample coach profile</span></div>
+                <div><h3>{item.name}</h3><span>San Juan Capistrano, CA</span></div>
                 <p>{item.specialty}</p>
                 <button className="coach-select" onClick={() => chooseCoach(item.id)}>
                   Book with {item.name.split(" ")[0]} <span aria-hidden="true">↗</span>
@@ -311,21 +401,21 @@ export default function Home() {
         <div className="booking-aside">
           <p className="eyebrow"><span className="eyebrow-dot" /> YOUR NEXT GOOD GOLF DAY</p>
           <h2>Let&apos;s get<br /><em>you out there.</em></h2>
-          <p className="booking-lead">Pick a lesson, choose a time that works, and we&apos;ll get you set up.</p>
+          <p className="booking-lead">Choose a lesson and an open time. Requests are held pending confirmation.</p>
           <div className="booking-summary">
             <span className="summary-label">YOUR LESSON</span>
             <strong>{lesson.name}</strong>
-            <span>{lesson.duration} · ${lesson.price} · with {coach.name}</span>
+            <span>{lesson.minutes} min · ${lesson.price} · with {coach.name}</span>
             <a href="#lessons">Change lesson <span aria-hidden="true">↗</span></a>
           </div>
-          <p className="demo-disclaimer"><span aria-hidden="true">ⓘ</span> Demo experience: coach profiles, prices, and time slots are examples. No real lesson is reserved.</p>
+          <p className="demo-disclaimer"><span aria-hidden="true">ⓘ</span> A time is reserved for your request after this form is submitted. The instructor will confirm it with you.</p>
         </div>
         <form className="booking-form" onSubmit={handleBooking}>
           <div className="form-heading">
-            <span className="form-step">01 <i /> 02 <i /> 03</span>
-            <h3>Pick your time</h3>
+            <span className="form-step">BOOK A LESSON</span>
+            <h3>Your details</h3>
           </div>
-          <label className="field-label" htmlFor="lesson-date">Choose a date</label>
+          <label className="field-label" htmlFor="lesson-date">Lesson date</label>
           <input
             className="date-input"
             id="lesson-date"
@@ -334,39 +424,63 @@ export default function Home() {
             value={selectedDate}
             onChange={(event) => {
               setSelectedDate(event.target.value);
+              setBooking(null);
               setNotice("");
             }}
             required
           />
           <fieldset className="time-fieldset">
-            <legend className="field-label">Available times <span>Local time</span></legend>
+            <legend className="field-label">Available times <span>Pacific Time</span></legend>
             <div className="time-grid">
-              {timeSlots.map((time) => (
+              {availableSlots.map(({ time, available }) => (
                 <button
                   type="button"
                   className={`time-slot${selectedTime === time ? " selected" : ""}`}
                   key={time}
+                  disabled={!available}
                   aria-pressed={selectedTime === time}
                   onClick={() => {
                     setSelectedTime(time);
+                    setBooking(null);
                     setNotice("");
                   }}
                 >
-                  {time}
+                  {displayTime(time)}
                 </button>
               ))}
             </div>
+            {availabilityLoading && <p className="form-footnote">Checking open times…</p>}
+            {!availabilityLoading && !availabilityError && availableSlots.length === 0 && (
+              <p className="form-footnote">No open times for this lesson and date. Choose another date.</p>
+            )}
+            {availabilityError && <p className="booking-notice" role="alert">{availabilityError}</p>}
           </fieldset>
+          <div className="booking-contact-fields">
+            <label className="field-label" htmlFor="student-name">Your name</label>
+            <input id="student-name" className="date-input" value={studentName} onChange={(event) => setStudentName(event.target.value)} autoComplete="name" required maxLength={120} />
+            <label className="field-label" htmlFor="student-email">Email</label>
+            <input id="student-email" className="date-input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required maxLength={254} />
+            <label className="field-label" htmlFor="student-phone">Phone (optional)</label>
+            <input id="student-phone" className="date-input" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" maxLength={40} />
+            <label className="field-label" htmlFor="booking-notes">Anything to share? (optional)</label>
+            <textarea id="booking-notes" className="date-input booking-notes-input" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={1000} />
+          </div>
           <div className="selected-coach">
             <span className={`coach-mini portrait-${coach.tone}`} aria-hidden="true">{coach.initials}</span>
             <span><small>YOUR COACH</small><strong>{coach.name}</strong></span>
-            <a href="#coaches">Change</a>
           </div>
-          <button className="button button-green booking-submit" type="submit">
-            See booking summary <span aria-hidden="true">↗</span>
+          <button className="button button-green booking-submit" type="submit" disabled={submitting || !selectedTime}>
+            {submitting ? "Sending request…" : "Request this lesson"} <span aria-hidden="true">↗</span>
           </button>
-          <p className="form-footnote">No payment or reservation is made in this demo.</p>
+          <p className="form-footnote">No payment is collected. No email will be sent yet.</p>
           {notice && <p className="booking-notice" role="status">{notice}</p>}
+          {booking && (
+            <div className="booking-notice" role="status">
+              <strong>Booking request received.</strong>
+              <p>{booking.lesson_label} with {coach.name} on {new Date(`${booking.date}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} at {displayTime(booking.start_time)} Pacific Time. The request is pending instructor confirmation.</p>
+              <a className="button button-green calendar-download" href={`/api/booking/${booking.id}/calendar`}>Download calendar invite (.ics)</a>
+            </div>
+          )}
         </form>
       </section>
 
