@@ -265,7 +265,19 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "The booking could not be saved.");
       setBooking(data.booking);
+      setSelectedTime("");
       setNotice("");
+      const [hour, minute] = selectedTime.split(":").map(Number);
+      const bookedStart = hour * 60 + minute;
+      setAvailableSlots((slots) =>
+        slots.map((slot) => {
+          const [slotHour, slotMinute] = slot.time.split(":").map(Number);
+          const slotStart = slotHour * 60 + slotMinute;
+          const overlapsBookedTime =
+            slotStart < bookedStart + lesson.minutes && bookedStart < slotStart + lesson.minutes;
+          return { ...slot, available: slot.available && !overlapsBookedTime };
+        }),
+      );
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "The booking could not be saved. Please try again.");
     } finally {
